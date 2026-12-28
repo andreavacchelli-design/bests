@@ -28,19 +28,25 @@ p{margin:12px 0 0;color:#4a5568;font-size:15px}#no{color:#a50d26;font-weight:600
 <input id="pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
 <button id="ok">Apri</button><p id="no" role="alert"></p><p>La scrivi solo la prima volta su questo telefono.</p></form>
 <script>{
-const $=i=>document.getElementById(i),da64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),in64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
-let dati=null;
-async function scarica(){if(dati)return dati;const r=await fetch("pagina.bin",{cache:"no-cache"});if(!r.ok)throw Error("rete");return dati=new Uint8Array(await r.arrayBuffer())}
-async function apri(grezza){const b=await scarica(),k=await crypto.subtle.importKey("raw",grezza,"AES-GCM",false,["decrypt"]);let c;
- try{c=await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(0,12)},k,b.slice(12))}catch(e){return false}
- const t=await new Response(new Blob([c]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
- localStorage.setItem("chiave",in64(grezza));document.open();document.write(t);document.close();return true}
+const $=i=>document.getElementById(i),in64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),da64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),NOME="chiave";
+let file=null;
+const scarica=async u=>{const r=await fetch(u,{cache:"no-cache"});if(!r.ok)throw Error("rete");return r};
+const tutto=async()=>file??=await Promise.all([scarica("chiavi.json").then(r=>r.json()),scarica("pagina.dat").then(r=>r.arrayBuffer())]);
+// La password apre la chiave privata, la chiave privata apre i file
+async function apri(grezza){const [c,b]=await tutto(),p=da64(c.privata);let priv;
+ try{const k=await crypto.subtle.importKey("raw",grezza,"AES-GCM",false,["decrypt"]);
+  priv=await crypto.subtle.importKey("pkcs8",await crypto.subtle.decrypt({name:"AES-GCM",iv:p.slice(0,12)},k,p.slice(12)),{name:"RSA-OAEP",hash:"SHA-256"},false,["decrypt"])}catch(e){return false}
+ const t=await (await apriFile(priv,b)).text();localStorage.setItem(NOME,in64(grezza));document.open();document.write(t);document.close();return true}
+async function apriFile(priv,b){b=new Uint8Array(b);
+ const k=await crypto.subtle.importKey("raw",await crypto.subtle.decrypt("RSA-OAEP",priv,b.slice(0,384)),"AES-GCM",false,["decrypt"]),
+  c=await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(384,396)},k,b.slice(396));
+ return new Response(new Blob([c]).stream().pipeThrough(new DecompressionStream("gzip")))}
 const mostra=t=>{document.body.classList.remove("attesa");$("no").textContent=t||""},RETE="Non riesco a caricare i dati. Controlla la connessione e riprova.";
 $("f").onsubmit=async e=>{e.preventDefault();$("ok").disabled=true;$("no").textContent="";
- try{const p=await crypto.subtle.importKey("raw",new TextEncoder().encode($("pw").value.trim()),"PBKDF2",false,["deriveBits"]),
-  g=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:da64("CCeSHHliwPwlmWzraCRuNA=="),iterations:600000},p,256);
-  if(!await apri(g)){mostra("Password sbagliata.");$("pw").select()}}catch(x){mostra(RETE)}
+ try{const [c]=await tutto(),p=await crypto.subtle.importKey("raw",new TextEncoder().encode($("pw").value.trim().toLowerCase()),"PBKDF2",false,["deriveBits"]),
+  g=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:da64(c.sale),iterations:c.giri},p,256);
+  if(!await apri(g)){mostra("Password sbagliata.");$("pw").select()}}catch(x){file=null;mostra(RETE)}
  if($("ok"))$("ok").disabled=false};
-(async()=>{const k=localStorage.getItem("chiave");if(!k)return mostra();
- try{if(!await apri(da64(k)))mostra("La password è cambiata: scrivi quella nuova.")}catch(e){mostra(RETE)}})();
+(async()=>{const k=localStorage.getItem(NOME);if(!k)return mostra();
+ try{if(!await apri(da64(k)))mostra("La password è cambiata: scrivi quella nuova.")}catch(e){file=null;mostra(RETE)}})();
 }</script></body></html>

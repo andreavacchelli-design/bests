@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="I miei tempi">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icona-180.png">
+<link rel="apple-touch-icon" href="icona-180.png">
+<title>I miei tempi</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:#0b4f7d url(acqua.jpg) center/cover;font:17px/1.45 -apple-system,system-ui,sans-serif;color:#0e1626;display:grid;place-items:center;padding:calc(env(safe-area-inset-top,0px) + 20px) 20px calc(env(safe-area-inset-bottom,0px) + 20px)}
+body.attesa form{visibility:hidden}
+form{width:100%;max-width:380px;background:#fff;border-radius:22px;padding:26px 22px;box-shadow:0 14px 44px #04213d66}
+h1{font-size:1.75rem;font-weight:800;font-style:italic;line-height:1.1;margin:0 0 18px}
+label{display:block;font-weight:600;margin-bottom:6px}
+input,button{width:100%;min-height:50px;border-radius:12px;font:inherit;font-size:17px}
+input{border:1px solid #b9c3d0;padding:0 14px;background:#fff;color:inherit}
+button{margin-top:12px;border:0;background:#c8102e;color:#fff;font-weight:700}
+button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #1673c4;outline-offset:2px}
+p{margin:12px 0 0;color:#4a5568;font-size:15px}#no{color:#a50d26;font-weight:600}#no:empty{display:none}
+</style></head><body class="attesa">
+<form id="f"><h1>I miei tempi</h1><label for="pw">Password</label>
+<input id="pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<button id="ok">Apri</button><p id="no" role="alert"></p><p>La scrivi solo la prima volta su questo telefono.</p></form>
+<script>{
+const $=i=>document.getElementById(i),in64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),da64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),NOME="chiave-sofia";
+let file=null;
+const scarica=async u=>{const r=await fetch(u,{cache:"no-cache"});if(!r.ok)throw Error("rete");return r};
+const tutto=async()=>file??=await Promise.all([scarica("chiavi.json").then(r=>r.json()),scarica("pagina.dat").then(r=>r.arrayBuffer())]);
+// La password apre la chiave privata, la chiave privata apre i file
+async function apri(grezza){const [c,b]=await tutto(),p=da64(c.privata);let priv;
+ try{const k=await crypto.subtle.importKey("raw",grezza,"AES-GCM",false,["decrypt"]);
+  priv=await crypto.subtle.importKey("pkcs8",await crypto.subtle.decrypt({name:"AES-GCM",iv:p.slice(0,12)},k,p.slice(12)),{name:"RSA-OAEP",hash:"SHA-256"},false,["decrypt"])}catch(e){return false}
+ const t=await (await apriFile(priv,b)).text();localStorage.setItem(NOME,in64(grezza));document.open();document.write(t);document.close();return true}
+async function apriFile(priv,b){b=new Uint8Array(b);
+ const k=await crypto.subtle.importKey("raw",await crypto.subtle.decrypt("RSA-OAEP",priv,b.slice(0,384)),"AES-GCM",false,["decrypt"]),
+  c=await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(384,396)},k,b.slice(396));
+ return new Response(new Blob([c]).stream().pipeThrough(new DecompressionStream("gzip")))}
+const mostra=t=>{document.body.classList.remove("attesa");$("no").textContent=t||""},RETE="Non riesco a caricare i dati. Controlla la connessione e riprova.";
+$("f").onsubmit=async e=>{e.preventDefault();$("ok").disabled=true;$("no").textContent="";
+ try{const [c]=await tutto(),p=await crypto.subtle.importKey("raw",new TextEncoder().encode($("pw").value.trim().toLowerCase()),"PBKDF2",false,["deriveBits"]),
+  g=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:da64(c.sale),iterations:c.giri},p,256);
+  if(!await apri(g)){mostra("Password sbagliata.");$("pw").select()}}catch(x){file=null;mostra(RETE)}
+ if($("ok"))$("ok").disabled=false};
+(async()=>{const k=localStorage.getItem(NOME);if(!k)return mostra();
+ try{if(!await apri(da64(k)))mostra("La password è cambiata: scrivi quella nuova.")}catch(e){file=null;mostra(RETE)}})();
+}</script></body></html>
